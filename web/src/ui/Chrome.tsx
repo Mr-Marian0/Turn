@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { APP_AUTHOR, APP_NAME, APP_VERSION, TurnMark } from './Logo';
 import { getState, patchUi, toast, updateWs, useStore } from '../store';
 import { addNote, cardsOf, foldGroup, isShown, lockedBy, select, toggleGroupLock, toggleNodeLock, unfoldGroup, createBranch, createNewChatDraft, createNewSessionDraft, deleteNodesForever, fitAll, focusNode, focusRun, hideNodes, isActive, reloadFromServer, restoreNodes, save, sessionIdOf, setViewport, zoomBy } from '../actions';
 import { api } from '../api';
@@ -25,10 +26,7 @@ export function TopBar() {
   return (
     <>
       <div className="topbar topbar--left">
-        <div className="brand" aria-label="Claude Canvas">
-          <svg viewBox="0 0 24 24" aria-hidden><rect x="3" y="3" width="3.2" height="18" rx="1.6" fill="#f2b544" /><circle cx="14" cy="8" r="2.6" /><circle cx="14" cy="16" r="2.6" opacity=".5" /><path d="M16.6 8h3M16.6 16h3" /></svg>
-          <span>Claude Canvas</span>
-        </div>
+        <Brand />
         <CanvasSwitcher />
         <button className={`chip-btn ${ui.library ? 'on' : ''}`} onClick={() => patchUi({ library: !ui.library })}>Sessions</button>
         <button className="chip-btn" onClick={() => patchUi({ palette: true })}>
@@ -58,6 +56,45 @@ export function TopBar() {
         <ThemeToggle />
       </div>
     </>
+  );
+}
+
+function Brand() {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => {
+      if (!wrap.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('keydown', esc);
+    return () => (window.removeEventListener('pointerdown', close), window.removeEventListener('keydown', esc));
+  }, [open]);
+  return (
+    <div className="brand-wrap" ref={wrap}>
+      <button className={`brand ${open ? 'on' : ''}`} onClick={() => setOpen((o) => !o)} aria-haspopup="dialog" aria-expanded={open} title={`About ${APP_NAME}`}>
+        <TurnMark size={20} />
+        <span>{APP_NAME}</span>
+      </button>
+      {open && (
+        <div className="pop about-pop" role="dialog" aria-label={`About ${APP_NAME}`}>
+          <div className="about-logo">
+            <TurnMark size={40} />
+            <span>{APP_NAME}</span>
+          </div>
+          <p className="about-tag">A local-first infinite canvas for your Claude Code sessions.</p>
+          <dl className="about-meta">
+            <dt>Version</dt>
+            <dd>{APP_VERSION}</dd>
+            <dt>Developer</dt>
+            <dd>{APP_AUTHOR}</dd>
+          </dl>
+          <p className="about-foot">© {new Date().getFullYear()} {APP_AUTHOR}</p>
+        </div>
+      )}
+    </div>
   );
 }
 

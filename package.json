@@ -1,9 +1,10 @@
 {
-  "name": "claude-canvas",
+  "name": "turn",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
-  "description": "Local-first infinite canvas for Claude Code sessions",
+  "description": "Turn: a local-first infinite canvas for Claude Code sessions",
+  "author": "Bimo Mariano",
   "scripts": {
     "build": "vite build",
     "start": "node server/index.mjs",

@@ -420,7 +420,7 @@ export class RunManager extends EventEmitter {
     } else {
       this.write(run, {
         type: 'control_response',
-        response: { subtype: 'success', request_id: requestId, response: { behavior: 'deny', message: typeof message === 'string' && message ? message.slice(0, 500) : 'The user declined this action in Claude Canvas.' } },
+        response: { subtype: 'success', request_id: requestId, response: { behavior: 'deny', message: typeof message === 'string' && message ? message.slice(0, 500) : 'The user declined this action in Turn.' } },
       });
     }
     if (!run.pending.length && run.status === 'awaiting_approval') run.status = 'running';

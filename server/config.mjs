@@ -20,7 +20,7 @@ export const CHATS_DIR = path.resolve(process.env.CANVAS_CHATS_DIR || path.join(
 /** Chat mode: no file edits, no shell, no subagents. Reading files and the web stay available. */
 export const CHAT_DISALLOWED_TOOLS = ['Bash', 'PowerShell', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Agent', 'Task'];
 export const CHAT_SYSTEM_PROMPT = [
-  'This session is a general conversation, research or study chat started from the Claude Canvas app. It is not a software project.',
+  'This session is a general conversation, research or study chat started from the Turn app. It is not a software project.',
   'The working folder is a shared notes folder, not a codebase.',
   'Answer like a knowledgeable tutor and research assistant: explain clearly and completely, use examples where they help, and do not steer toward code unless the user asks for it.',
   'Use web search when facts may be recent or need sources, and say where information came from.',

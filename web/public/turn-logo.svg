@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 -8 102 34" role="img" aria-label="Turn">
+  <path d="M0 9.25H3.6C6.9 9.25 7.6 4 11.2 4H18M3.6 9.25C6.9 9.25 7.6 14.5 11.2 14.5H18" fill="none" stroke="#f0845c" stroke-width="2.9" stroke-linejoin="round"/>
+  <path d="M17.6 0.3 23.4 4 17.6 7.7zM17.6 10.8 23.4 14.5 17.6 18.2z" fill="#f0845c" stroke="#f0845c" stroke-width=".6" stroke-linejoin="round"/>
+  <text x="28" y="17.2" fill="#f0845c" font-family="'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif" font-weight="700" font-size="22" letter-spacing="-0.4">Turn</text>
+</svg>

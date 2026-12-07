@@ -10,6 +10,7 @@ import { CanvasStore } from './store/canvasStore.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const DIST = path.join(ROOT, 'web', 'dist');
+const PKG = JSON.parse(await fs.readFile(path.join(ROOT, 'package.json'), 'utf8'));
 
 const index = new SessionIndex();
 const runs = new RunManager({ index, dataDir: DATA_DIR });
@@ -227,6 +228,7 @@ async function main() {
   if (interrupted.length) console.log(`[canvas] marked ${interrupted.length} unfinished run(s) from the last start as interrupted`);
   await index.start();
   server.listen(PORT, HOST, () => {
+    console.log(`[canvas] Turn v${PKG.version} by ${PKG.author}`);
     console.log(`[canvas] ${index.sessions.size} sessions indexed from ${PROJECTS_DIR}`);
     console.log(`[canvas] workspace data in ${DATA_DIR}`);
     console.log(`[canvas] open http://${HOST}:${PORT}`);

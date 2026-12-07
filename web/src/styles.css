@@ -1,5 +1,5 @@
 /* =====================================================================
-   Claude Canvas — "night chart table"
+   Turn — "night chart table"
    Slate-ink ground, warm paper text, project-coloured spines.
    Amber = Claude is working. Coral = waiting for you.
    ===================================================================== */
@@ -17,6 +17,7 @@
   --faint: #5d6571;
   --amber: #f2b544;
   --coral: #f07f5e;
+  --brand: #f0845c;
   --sage: #7fb7a4;
   --red: #e5675f;
 
@@ -60,6 +61,7 @@
   --faint: #868c96;
   --amber: #b5770c;
   --coral: #c9532f;
+  --brand: #d0603a;
   --sage: #3d8a71;
   --red: #c2413a;
 
@@ -540,8 +542,17 @@ button.proj:hover { text-decoration: underline; }
 .topbar { position: absolute; top: 14px; display: flex; align-items: center; gap: 6px; z-index: 20; }
 .topbar--left { left: 14px; }
 .topbar--right { right: 14px; }
-.brand { display: flex; align-items: center; gap: 8px; padding: 5px 12px 5px 8px; margin-right: 4px; border-radius: 9px; background: var(--card); border: 1px solid var(--line); font: 600 14px var(--f-display); letter-spacing: 0.02em; }
-.brand svg { width: 20px; height: 20px; fill: var(--paper); stroke: var(--paper); stroke-width: 1.6; stroke-linecap: round; }
+.brand-wrap { position: relative; margin-right: 4px; }
+.brand { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px 0 9px; border-radius: 9px; background: var(--card); border: 1px solid var(--line); font: 700 15px var(--f-body); letter-spacing: -0.01em; color: var(--brand); cursor: pointer; }
+.brand:hover, .brand.on { border-color: var(--line-2); background: var(--card-2); }
+.brand svg { flex: none; }
+.about-pop { top: 38px; left: 0; width: 280px; padding: 16px; }
+.about-logo { display: flex; align-items: center; gap: 12px; font: 700 30px/1 var(--f-body); letter-spacing: -0.02em; color: var(--brand); }
+.about-tag { margin: 12px 0 14px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.about-meta { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-size: 13px; }
+.about-meta dt { font: 500 10.5px/19px var(--f-mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--faint); }
+.about-meta dd { margin: 0; color: var(--paper); font-weight: 500; }
+.about-foot { margin: 10px 0 0; font: 11px var(--f-mono); color: var(--faint); }
 .chip-btn, .chip {
   display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px;
   border-radius: 9px; background: var(--card); border: 1px solid var(--line);

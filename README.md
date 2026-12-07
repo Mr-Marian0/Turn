@@ -1,4 +1,8 @@
-# Claude Canvas (working name)
+<p><img src="web/public/turn-logo.svg" alt="Turn" height="64" /></p>
+
+# Turn
+
+**Version 1.0.0** · Developed by **Bimo Mariano**
 
 A local-first infinite canvas for your Claude Code sessions. Every conversation becomes a node; every new prompt opens its **own result node**, so the latest answer is always in front of you instead of at the bottom of a long scroll.
 
@@ -26,6 +30,7 @@ Development: `npm run watch:web` and `npm run watch:server` in two terminals. Te
 
 ## Using it
 
+- **About**: click the Turn logo (top left) to see the version and developer.
 - **Canvases** (menu next to the logo): several separate layouts, e.g. *Main*, *Study*, *Client X*. Create an empty one, rename, reorder or delete. A canvas only stores where its boxes sit and which sessions they show; conversations stay in `~/.claude/projects`, so the same session can be on several canvases and deleting a canvas never deletes a conversation (its layout is kept in `canvases/deleted/`). Replies keep running while you switch; a dot on the menu shows a canvas with an approval waiting, and *Review* opens the right canvas.
 - **Sessions** (or `L`): every session found in `~/.claude/projects`, grouped by folder. Click one to place it or jump to it.
 - **New chat**: a blank conversation for questions, research or study, not tied to a project. Every chat runs in the one chats folder (each chat is still its own session; Claude Code keeps the history in `~/.claude/projects` as usual). Chat mode turns off file editing, shell commands and subagents, keeps web search and file reading, and tells Claude this is a general conversation rather than a coding project. Follow-ups and branches of a chat stay in chat mode, because the server decides from the folder.
