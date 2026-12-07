@@ -1,0 +1,97 @@
+import type { CanvasMeta, RunSnapshot, SessionSummary, Turn, Workspace, RunMode, PermissionMode } from './types';
+
+type CanvasList = { active: string; canvases: CanvasMeta[] };
+type CanvasState = { revision: number; savedAt: number; workspace: Workspace | null };
+
+const TOKEN = document.querySelector<HTMLMetaElement>('meta[name="canvas-token"]')?.content ?? '';
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string, public data?: any) {
+    super(message);
+  }
+}
+
+/**
+ * The session token is created fresh each time the service starts, so after a restart every call
+ * from this page gets 401 until it is reloaded. Reported once; retrying cannot fix it.
+ */
+let authLost = false;
+let onAuthLost: () => void = () => {};
+export function whenAuthLost(fn: () => void) {
+  onAuthLost = fn;
+}
+function reportAuthLost() {
+  if (authLost) return;
+  authLost = true;
+  onAuthLost();
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    headers: { 'x-canvas-token': TOKEN, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) reportAuthLost();
+  if (!res.ok) throw new ApiError(res.status, data.error || `Request failed (${res.status})`, data);
+  return data as T;
+}
+
+export const api = {
+  sessions: () => call<{ sessions: SessionSummary[] }>('GET', '/api/sessions'),
+  rescan: () => call<{ sessions: SessionSummary[] }>('POST', '/api/sessions/rescan'),
+  projects: () => call<{ cwds: string[]; chatsDir: string }>('GET', '/api/projects'),
+  turns: (id: string, before: number | null, limit = 8) =>
+    call<{ turns: Turn[]; nextBefore: number | null; hasMore: boolean }>('GET', `/api/sessions/${id}/turns?limit=${limit}${before != null ? `&before=${before}` : ''}`),
+  /** One whole turn, by the byte offset where its prompt starts. */
+  turnAt: (id: string, offset: number) => call<{ turn: Turn }>('GET', `/api/sessions/${id}/turn?at=${offset}`),
+  canvases: () => call<CanvasList>('GET', '/api/canvases'),
+  createCanvas: (name?: string) => call<CanvasList & { canvas: CanvasMeta }>('POST', '/api/canvases', { name }),
+  renameCanvas: (id: string, name: string) => call<CanvasList>('PATCH', `/api/canvases/${id}`, { name }),
+  deleteCanvas: (id: string) => call<CanvasList>('DELETE', `/api/canvases/${id}`),
+  reorderCanvases: (ids: string[]) => call<CanvasList>('PUT', '/api/canvases/order', { ids }),
+  openCanvas: (id: string) => call<CanvasState>('POST', `/api/canvases/${id}/open`),
+  workspace: (id: string) => call<CanvasState>('GET', `/api/canvases/${id}/workspace`),
+  saveWorkspace: (id: string, workspace: Workspace, baseRevision: number, force = false) =>
+    call<{ revision: number; savedAt: number }>('PUT', `/api/canvases/${id}/workspace`, { workspace, baseRevision, force }),
+  runs: () => call<{ runs: RunSnapshot[] }>('GET', '/api/runs'),
+  startRun: (req: { mode: RunMode; prompt: string; sessionId?: string; sourceSessionId?: string; cwd?: string; chat?: boolean; nodeId: string; canvasId?: string; permissionMode: PermissionMode; contextTurns?: number }) =>
+    call<RunSnapshot>('POST', '/api/runs', req),
+  answer: (runId: string, requestId: string, decision: 'allow' | 'deny', remember = false) =>
+    call<RunSnapshot>('POST', `/api/runs/${runId}/permission`, { requestId, decision, remember }),
+  stop: (runId: string) => call<RunSnapshot>('POST', `/api/runs/${runId}/stop`),
+};
+
+export function connectEvents(handlers: Record<string, (data: any) => void>, onState: (connected: boolean) => void) {
+  let es: EventSource | null = null;
+  let retry = 500;
+  let closed = false;
+  const open = () => {
+    es = new EventSource(`/api/events?token=${encodeURIComponent(TOKEN)}`);
+    es.onopen = () => {
+      retry = 500;
+      onState(true);
+    };
+    for (const [ev, fn] of Object.entries(handlers)) es.addEventListener(ev, (e) => fn(JSON.parse((e as MessageEvent).data)));
+    es.onerror = () => {
+      onState(false);
+      es?.close();
+      if (closed || authLost) return;
+      // EventSource hides the HTTP status: ask once whether the token is still accepted.
+      // 401 = the service restarted (new token), so reconnecting would fail forever.
+      fetch('/api/health', { headers: { 'x-canvas-token': TOKEN } }).then(
+        (r) => (r.status === 401 ? reportAuthLost() : undefined),
+        () => undefined, // service down: keep retrying below
+      );
+      setTimeout(() => {
+        if (!closed && !authLost) open();
+      }, (retry = Math.min(retry * 2, 8000)));
+    };
+  };
+  open();
+  return () => {
+    closed = true;
+    es?.close();
+  };
+}

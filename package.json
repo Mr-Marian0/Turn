@@ -1,0 +1,30 @@
+{
+  "name": "claude-canvas",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Local-first infinite canvas for Claude Code sessions",
+  "scripts": {
+    "build": "vite build",
+    "start": "node server/index.mjs",
+    "watch:web": "vite build --watch",
+    "watch:server": "node --watch-path=server server/index.mjs",
+    "typecheck": "tsc --noEmit -p web",
+    "test": "node --test \"server/test/*.test.mjs\""
+  },
+  "engines": {
+    "node": ">=20.12"
+  },
+  "devDependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.0",
+    "@fontsource/ibm-plex-sans": "^5.3.0",
+    "@fontsource/ibm-plex-sans-condensed": "^5.3.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}
