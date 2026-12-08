@@ -62,6 +62,7 @@ export interface RunSnapshot {
   cwd: string;
   chat?: boolean;
   prompt: string;
+  attachments?: Attachment[];
   permissionMode: PermissionMode;
   model?: string;
   status: RunStatus;
@@ -75,6 +76,14 @@ export interface RunSnapshot {
   notice?: string;
 }
 
+/** A file attached to a prompt, kept in the service's attachments folder. */
+export interface Attachment {
+  id: string;
+  name: string;
+  kind: 'image' | 'pdf' | 'office' | 'file';
+  size: number;
+}
+
 // ---------- canvas workspace (persisted separately from transcripts) ----------
 export type NodeKind = 'session' | 'turn' | 'draft' | 'note';
 export type EdgeKind = 'branch' | 'turn' | 'manual';
@@ -85,6 +94,8 @@ export interface TurnData {
   ownerId: string;
   sessionId?: string;
   prompt: string;
+  /** Files sent with the prompt. */
+  attachments?: Attachment[];
   runId?: string;
   status: RunStatus | 'imported';
   blocks: RunBlock[];

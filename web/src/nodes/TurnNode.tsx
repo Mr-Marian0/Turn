@@ -5,6 +5,7 @@ import { projectName, timeAgo } from '../geometry';
 import { Markdown } from '../ui/Markdown';
 import { ClampText } from '../ui/ClampText';
 import { Composer } from './Composer';
+import { AttachmentList } from '../ui/Attachments';
 import { BranchMenu } from './BranchMenu';
 import { Frame, I, IconBtn, LockBtn, StatusPill, useLock, useSpine } from './NodeView';
 import type { CanvasNode, PendingApproval, RunBlock } from '../types';
@@ -105,6 +106,7 @@ export function TurnNode({ node, selected, far }: { node: CanvasNode; selected: 
           )}
           <div className="node-body scroll">
             <UserBubble text={turn.prompt} />
+            <AttachmentList items={turn.attachments ?? run?.attachments} />
             {live ? (
               // While Claude works: one plain status line, no narration. The answer appears when it's done.
               <div className="working">
@@ -147,7 +149,7 @@ export function TurnNode({ node, selected, far }: { node: CanvasNode; selected: 
               sendLabel="Ask"
               busy={sessionBusy}
               disabled={!sessionId ? 'Waiting for the session to start…' : null}
-              onSend={(t, m) => sendPrompt(node.id, t, m)}
+              onSend={(t, m, a) => sendPrompt(node.id, t, m, a)}
             />
           )}
         </>

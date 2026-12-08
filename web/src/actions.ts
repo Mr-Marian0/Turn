@@ -1,7 +1,7 @@
 import { api, ApiError, connectEvents, whenAuthLost } from './api';
 import { emptyWorkspace, getState, onWorkspaceChange, patchNode, patchUi, putEdge, putNode, restoreComposerText, setState, toast, uid, updateWs } from './store';
 import { SIZES, boundsOf, findFreeSpot, nodeRect, overlaps, screenToWorld, viewportFor, clampZoom } from './geometry';
-import type { CanvasEdge, CanvasMeta, CanvasNode, DraftData, PermissionMode, RunSnapshot, SessionSummary, Turn, TurnData, Viewport, Workspace } from './types';
+import type { Attachment, CanvasEdge, CanvasMeta, CanvasNode, DraftData, PermissionMode, RunSnapshot, SessionSummary, Turn, TurnData, Viewport, Workspace } from './types';
 
 /** Unsaved edits are journaled per canvas, so a crash on one canvas never leaks into another. */
 const journalKey = (canvasId: string) => `claude-canvas:journal:v2:${canvasId}`;
@@ -572,20 +572,20 @@ function newTurnNode(owner: CanvasNode, prompt: string, extra: Partial<TurnData>
 }
 
 /** Continue a session (from its session node or any of its turn nodes). Each prompt gets its own result node. */
-export async function sendPrompt(fromNodeId: string, prompt: string, permissionMode: PermissionMode) {
+export async function sendPrompt(fromNodeId: string, prompt: string, permissionMode: PermissionMode, attachments: Attachment[] = []) {
   const from = getState().ws.nodes[fromNodeId];
   const owner = ownerOf(from);
   if (!owner) return;
-  if (owner.kind === 'draft') return sendDraft(owner.id, prompt, permissionMode);
+  if (owner.kind === 'draft') return sendDraft(owner.id, prompt, permissionMode, attachments);
   const sessionId = owner.sessionId;
   if (!sessionId) {
     toast('This branch is still starting. Try again once its first reply begins.', { tone: 'error' });
     return;
   }
-  const node = newTurnNode(owner, prompt);
+  const node = newTurnNode(owner, prompt, attachments.length ? { attachments } : {});
   focusNode(node.id);
   try {
-    const run = await api.startRun({ mode: 'resume', sessionId, prompt, nodeId: node.id, canvasId: getState().canvasId, permissionMode });
+    const run = await api.startRun({ mode: 'resume', sessionId, prompt, attachments: attachmentIds(attachments), nodeId: node.id, canvasId: getState().canvasId, permissionMode });
     adoptRun(node.id, run);
   } catch (e: any) {
     patchNode(node.id, (n) => ({ turn: { ...n.turn!, status: 'error', error: e.message, endedAt: Date.now() } }));
@@ -637,28 +637,32 @@ export async function createNewChatDraft(at?: { x: number; y: number }) {
  * result node is created *before* the run starts so every server event has a node to land on.
  * If the service refuses, everything is put back as it was.
  */
-async function sendDraft(draftId: string, prompt: string, permissionMode: PermissionMode) {
+async function sendDraft(draftId: string, prompt: string, permissionMode: PermissionMode, attachments: Attachment[] = []) {
   const n = getState().ws.nodes[draftId];
   if (!n?.draft) return;
   const d = n.draft;
-  patchNode(draftId, { kind: 'session', w: Math.max(n.w, SIZES.session.w), h: Math.max(n.h, SIZES.session.h), pendingRunId: STARTING });
-  const turnNode = newTurnNode(getState().ws.nodes[draftId], prompt);
+  // The first box collapses to its title: the answer shows in the result card next to it, so the
+  // same exchange is never shown twice. "Show contents" on the box opens it again.
+  patchNode(draftId, { kind: 'session', w: Math.max(n.w, SIZES.session.w), h: Math.max(n.h, SIZES.session.h), pendingRunId: STARTING, collapsed: true });
+  const turnNode = newTurnNode(getState().ws.nodes[draftId], prompt, attachments.length ? { attachments } : {});
   focusNode(turnNode.id);
   try {
-    const run = await api.startRun({ mode: d.mode, prompt, sourceSessionId: d.sourceSessionId, cwd: d.chat ? undefined : d.cwd, chat: d.chat || undefined, contextTurns: d.contextTurns, nodeId: turnNode.id, canvasId: getState().canvasId, permissionMode });
+    const run = await api.startRun({ mode: d.mode, prompt, attachments: attachmentIds(attachments), sourceSessionId: d.sourceSessionId, cwd: d.chat ? undefined : d.cwd, chat: d.chat || undefined, contextTurns: d.contextTurns, nodeId: turnNode.id, canvasId: getState().canvasId, permissionMode });
     adoptRun(turnNode.id, run);
     const owner = getState().ws.nodes[draftId];
     if (owner?.pendingRunId === STARTING) patchNode(draftId, { pendingRunId: run.id });
     if (run.sessionId) bindRunSession(run.id, run.sessionId);
   } catch (e: any) {
     deleteNodesForever([turnNode.id]);
-    restoreComposerText(draftId, prompt); // before the draft remounts its composer
-    patchNode(draftId, { kind: 'draft', w: n.w, h: n.h, pendingRunId: undefined });
+    restoreComposerText(draftId, prompt, attachments); // before the draft remounts its composer
+    patchNode(draftId, { kind: 'draft', w: n.w, h: n.h, pendingRunId: undefined, collapsed: n.collapsed });
     toast(e.message || 'Could not start the session.', { tone: 'error' });
   }
 }
 
 const STARTING = 'starting';
+
+const attachmentIds = (a: Attachment[]) => (a.length ? a.map((x) => x.id) : undefined);
 
 /** Attach a freshly started run to its node, preferring any newer snapshot already received over SSE. */
 function adoptRun(nodeId: string, run: RunSnapshot) {

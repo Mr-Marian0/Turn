@@ -8,6 +8,7 @@ import { isUuid, validDirectory } from '../security.mjs';
 import { toolSummary } from '../sessions/parser.mjs';
 import { JsonFile } from '../store/jsonFile.mjs';
 import { httpErr } from '../httpError.mjs';
+import { AttachmentStore } from '../attachments/store.mjs';
 
 /**
  * Executes Claude Code turns through the user's installed CLI in headless mode:
@@ -35,6 +36,7 @@ export class RunManager extends EventEmitter {
     this.reserving = 0; // starts that passed the checks but are not registered yet
     this.reservedSessions = new Set(); // sessions those starts are about to resume
     this.journal = new JsonFile(dataDir, 'runs.json', { runs: [] });
+    this.attachments = new AttachmentStore(dataDir);
   }
 
   /** Any run still marked active from a previous process was interrupted by a crash/exit. */
@@ -104,7 +106,9 @@ export class RunManager extends EventEmitter {
 
   /** Validate a request and start a run. Throws {status, message} on rejection. */
   async start(req) {
-    const prompt = typeof req.prompt === 'string' ? req.prompt.trim() : '';
+    const hasFiles = Array.isArray(req.attachments) && req.attachments.length > 0;
+    // Files alone are a valid message: Claude is asked to look at them.
+    const prompt = (typeof req.prompt === 'string' ? req.prompt.trim() : '') || (hasFiles ? 'Please look at the attached file(s).' : '');
     if (!prompt) throw httpErr(400, 'Write a prompt first.');
     if (prompt.length > LIMITS.promptChars) throw httpErr(413, 'Prompt is too long.');
     const mode = req.mode;
@@ -176,6 +180,9 @@ export class RunManager extends EventEmitter {
     }
     if (!(await validDirectory(cwd))) throw httpErr(400, `The working directory no longer exists: ${cwd}`);
     if (model) args.push('--model', model);
+    // Attachments: images go inside the message; every file's folder is readable for this run only.
+    const att = await this.attachments.forPrompt(req.attachments, text);
+    for (const dir of att.dirs) args.push('--add-dir', dir);
     const chat = isChatDir(cwd);
     if (chat) {
       args.push(...chatArgs());
@@ -198,6 +205,7 @@ export class RunManager extends EventEmitter {
       cwd,
       chat,
       prompt: prompt.slice(0, 20_000),
+      attachments: att.list,
       permissionMode,
       status: 'starting',
       startedAt: Date.now(),
@@ -214,7 +222,7 @@ export class RunManager extends EventEmitter {
     this.runs.set(run.id, run);
     if (sessionId) this.bind(run, sessionId);
     release(); // the run now counts as active and holds its session itself
-    this.spawn(run, args, text);
+    this.spawn(run, args, att.content);
     await this.persist();
     return snapshot(run);
   }
@@ -553,6 +561,7 @@ function snapshot(r) {
     cwd: r.cwd,
     chat: !!r.chat,
     prompt: r.prompt,
+    attachments: r.attachments || [],
     permissionMode: r.permissionMode,
     model: r.model,
     status: r.status,

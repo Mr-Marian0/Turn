@@ -7,6 +7,8 @@ import { TOKEN, hostAllowed, originAllowed, tokenOk, insideRoot, isUuid } from '
 import { SessionIndex } from './sessions/index.mjs';
 import { RunManager } from './runner/runManager.mjs';
 import { CanvasStore } from './store/canvasStore.mjs';
+import { ATTACHMENT_LIMITS, publicMeta } from './attachments/store.mjs';
+import { spawn } from 'node:child_process';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const DIST = path.join(ROOT, 'web', 'dist');
@@ -73,8 +75,31 @@ async function readJson(req) {
   }
 }
 
+/** A raw upload body, refused past `limit` (drained first, as in readJson). */
+async function readRaw(req, limit) {
+  const chunks = [];
+  let n = 0;
+  for await (const c of req) {
+    n += c.length;
+    if (n <= limit) chunks.push(c);
+  }
+  if (n > limit) throw Object.assign(new Error(`Files can be at most ${Math.round(limit / 1024 / 1024)} MB.`), { status: 413 });
+  return Buffer.concat(chunks);
+}
+
+/** Show a file in Explorer / Finder / the desktop's file manager. Paths come from the server, never the browser. */
+function revealInFileManager(file) {
+  const [cmd, args] =
+    process.platform === 'win32' ? ['explorer.exe', [`/select,${file}`]] : process.platform === 'darwin' ? ['open', ['-R', file]] : ['xdg-open', [path.dirname(file)]];
+  try {
+    spawn(cmd, args, { detached: true, stdio: 'ignore', shell: false, windowsHide: false }).on('error', () => {}).unref();
+  } catch {
+    // no file manager available: the folder path is still returned to the page
+  }
+}
+
 const MIME = { '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 
 async function serveStatic(req, res, url) {
   let rel;
@@ -182,6 +207,25 @@ async function api(req, res, url) {
         throw e;
       }
     }
+  }
+
+  // ---- attachments (files stay in <dataDir>/attachments; see attachments/store.mjs)
+  if (p === '/api/attachments' && m === 'POST') {
+    const name = url.searchParams.get('name') || '';
+    const body = await readRaw(req, ATTACHMENT_LIMITS.fileBytes);
+    return send(res, 201, publicMeta(await runs.attachments.save(name, body)));
+  }
+  if ((mm = /^\/api\/attachments\/([^/]+)$/.exec(p)) && m === 'GET') {
+    const { meta, data } = await runs.attachments.read(mm[1]);
+    // Only verified images are served as images; anything else downloads and is never rendered.
+    return send(res, 200, data, meta.kind === 'image' && meta.mime
+      ? { 'Content-Type': meta.mime, 'Content-Security-Policy': "default-src 'none'" }
+      : { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(meta.name)}` });
+  }
+  if ((mm = /^\/api\/attachments\/([^/]+)\/reveal$/.exec(p)) && m === 'POST') {
+    const a = await runs.attachments.get(mm[1]);
+    revealInFileManager(a.path);
+    return send(res, 200, { ok: true, folder: a.dir });
   }
 
   if (p === '/api/runs' && m === 'GET') return send(res, 200, { runs: runs.list() });

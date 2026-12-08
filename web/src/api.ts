@@ -1,4 +1,4 @@
-import type { CanvasMeta, RunSnapshot, SessionSummary, Turn, Workspace, RunMode, PermissionMode } from './types';
+import type { Attachment, CanvasMeta, RunSnapshot, SessionSummary, Turn, Workspace, RunMode, PermissionMode } from './types';
 
 type CanvasList = { active: string; canvases: CanvasMeta[] };
 type CanvasState = { revision: number; savedAt: number; workspace: Workspace | null };
@@ -56,8 +56,28 @@ export const api = {
   saveWorkspace: (id: string, workspace: Workspace, baseRevision: number, force = false) =>
     call<{ revision: number; savedAt: number }>('PUT', `/api/canvases/${id}/workspace`, { workspace, baseRevision, force }),
   runs: () => call<{ runs: RunSnapshot[] }>('GET', '/api/runs'),
-  startRun: (req: { mode: RunMode; prompt: string; sessionId?: string; sourceSessionId?: string; cwd?: string; chat?: boolean; nodeId: string; canvasId?: string; permissionMode: PermissionMode; contextTurns?: number }) =>
+  startRun: (req: { mode: RunMode; prompt: string; attachments?: string[]; sessionId?: string; sourceSessionId?: string; cwd?: string; chat?: boolean; nodeId: string; canvasId?: string; permissionMode: PermissionMode; contextTurns?: number }) =>
     call<RunSnapshot>('POST', '/api/runs', req),
+  /** Upload one file to the attachments folder. The body is the raw file. */
+  uploadAttachment: async (file: Blob, name: string): Promise<Attachment> => {
+    const res = await fetch(`/api/attachments?name=${encodeURIComponent(name)}`, {
+      method: 'POST',
+      headers: { 'x-canvas-token': TOKEN, 'content-type': 'application/octet-stream' },
+      body: file,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) reportAuthLost();
+    if (!res.ok) throw new ApiError(res.status, data.error || `Upload failed (${res.status})`, data);
+    return data as Attachment;
+  },
+  /** The file itself, as a Blob (images use it for thumbnails; <img> can't send the token header). */
+  attachmentBlob: async (id: string): Promise<Blob> => {
+    const res = await fetch(`/api/attachments/${id}`, { headers: { 'x-canvas-token': TOKEN } });
+    if (res.status === 401) reportAuthLost();
+    if (!res.ok) throw new ApiError(res.status, `Could not load the file (${res.status})`);
+    return res.blob();
+  },
+  revealAttachment: (id: string) => call<{ ok: true; folder: string }>('POST', `/api/attachments/${id}/reveal`),
   answer: (runId: string, requestId: string, decision: 'allow' | 'deny', remember = false) =>
     call<RunSnapshot>('POST', `/api/runs/${runId}/permission`, { requestId, decision, remember }),
   stop: (runId: string) => call<RunSnapshot>('POST', `/api/runs/${runId}/stop`),

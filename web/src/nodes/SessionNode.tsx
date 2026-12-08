@@ -73,7 +73,7 @@ export function SessionNode({ node, selected, far }: { node: CanvasNode; selecte
             busy={!!active}
             disabled={!node.sessionId ? 'Waiting for the session to start…' : !s ? 'Transcript missing' : null}
             warning={recentlyTouched ? 'This session changed in the last minute. It may be open in another Claude Code window.' : null}
-            onSend={(t, m) => sendPrompt(node.id, t, m)}
+            onSend={(t, m, a) => sendPrompt(node.id, t, m, a)}
             onStop={run ? () => stopRun(run.id) : undefined}
           />
         </>

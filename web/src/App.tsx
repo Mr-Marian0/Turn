@@ -6,6 +6,7 @@ import { ContextMenu, Dock, Minimap, Shelf, ToastView, TopBar } from './ui/Chrom
 import { Library } from './ui/Library';
 import { Palette } from './ui/Palette';
 import { Transcript } from './ui/Transcript';
+import { PreviewHost } from './ui/Attachments';
 
 export function App() {
   const loaded = useStore((s) => s.loaded);
@@ -73,6 +74,7 @@ export function App() {
       <Palette />
       <ContextMenu />
       <ToastView />
+      <PreviewHost />
     </div>
   );
 }

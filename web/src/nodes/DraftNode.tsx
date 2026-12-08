@@ -69,7 +69,7 @@ export function DraftNode({ node, selected, far }: { node: CanvasNode; selected:
               )}
             </p>
           </div>
-          <Composer nodeId={node.id} placeholder={d.chat ? 'Ask anything…' : 'First prompt for the new session…'} sendLabel="Start" onSend={(t, m) => sendPrompt(node.id, t, m)} />
+          <Composer nodeId={node.id} placeholder={d.chat ? 'Ask anything…' : 'First prompt for the new session…'} sendLabel="Start" onSend={(t, m, a) => sendPrompt(node.id, t, m, a)} />
         </>
       )}
     </Frame>
