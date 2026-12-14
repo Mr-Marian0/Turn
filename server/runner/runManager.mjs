@@ -3,9 +3,9 @@ import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { CLAUDE_BIN, KEEP_API_KEY, MAX_CONCURRENT_RUNS, ALLOWED_PERMISSION_MODES, LIMITS, CHATS_DIR, CHAT_DISALLOWED_TOOLS, CHAT_SYSTEM_PROMPT } from '../config.mjs';
+import { CLAUDE_BIN, EXIT_GRACE_MS, KEEP_API_KEY, MAX_CONCURRENT_RUNS, ALLOWED_PERMISSION_MODES, LIMITS, CHATS_DIR, CHAT_DISALLOWED_TOOLS, CHAT_SYSTEM_PROMPT } from '../config.mjs';
 import { isUuid, validDirectory } from '../security.mjs';
-import { toolSummary } from '../sessions/parser.mjs';
+import { clip, toolSummary } from '../sessions/parser.mjs';
 import { JsonFile } from '../store/jsonFile.mjs';
 import { httpErr } from '../httpError.mjs';
 import { AttachmentStore } from '../attachments/store.mjs';
@@ -35,6 +35,7 @@ export class RunManager extends EventEmitter {
     this.bySession = new Map(); // sessionId -> runId (active only)
     this.reserving = 0; // starts that passed the checks but are not registered yet
     this.reservedSessions = new Set(); // sessions those starts are about to resume
+    this.closing = new Map(); // sessionId -> promise: its last turn is over, but the CLI has not exited yet
     this.journal = new JsonFile(dataDir, 'runs.json', { runs: [] });
     this.attachments = new AttachmentStore(dataDir);
   }
@@ -151,9 +152,19 @@ export class RunManager extends EventEmitter {
       if (!isUuid(srcId)) throw httpErr(400, 'Invalid session id.');
       const src = this.index.get(srcId);
       if (!src) throw httpErr(404, 'That session is no longer in ~/.claude/projects.');
-      cwd = src.cwd;
+      // --resume only finds a session from the folder it was started in, not from where Claude went later.
+      cwd = mode === 'fresh' ? src.cwd : src.projectCwd || src.cwd;
       if (mode === 'resume') {
         if (this.bySession.has(srcId)) throw httpErr(409, 'This session is already running a turn. Wait for it or stop it.');
+        // Two CLI processes must never write one transcript: let the previous one exit first. It is
+        // closed after EXIT_GRACE_MS; if even that fails, refuse instead of waiting forever.
+        if (this.closing.has(srcId)) {
+          let timer;
+          const late = new Promise((resolve) => (timer = setTimeout(resolve, EXIT_GRACE_MS + 5000)));
+          await Promise.race([this.closing.get(srcId), late]);
+          clearTimeout(timer);
+          if (this.closing.has(srcId)) throw httpErr(409, 'The previous turn of this session is still shutting down. Try again in a moment.');
+        }
         sessionId = srcId;
         args.push('--resume', srcId);
       } else if (mode === 'fork') {
@@ -238,21 +249,23 @@ export class RunManager extends EventEmitter {
   async contextPacket(srcId, src, contextTurns) {
     const n = Math.min(Math.max(Number(contextTurns) || 6, 1), 12);
     const page = await this.index.page(srcId, null, n);
-    const lines = [
-      `<branch-context source-session="${srcId}">`,
-      `This is a NEW Claude Code session branched from an earlier session titled "${(src.title || 'Untitled').replace(/"/g, "'")}" in ${src.cwd}.`,
-      `You did not take part in that session. Below is an excerpt of its last ${page?.turns.length || 0} turn(s) (user prompts and Claude's final replies; tool output omitted). Treat it as background; verify anything you rely on.`,
-      '',
-    ];
+    // Newest first, so a long conversation drops its oldest turns and not where it left off.
+    const blocks = [];
     let budget = 24_000;
-    for (const t of page?.turns || []) {
-      const block = escapeExcerptTags(`## User\n${t.prompt.slice(0, 3000)}\n\n## Claude\n${(t.response || '(no text reply)').slice(0, 6000)}\n`);
+    for (const t of [...(page?.turns || [])].reverse()) {
+      const block = escapeExcerptTags(`## User\n${clip(t.prompt, 3000)}\n\n## Claude\n${clip(t.response || '(no text reply)', 6000)}\n`);
       if (block.length > budget) break;
       budget -= block.length;
-      lines.push(block);
+      blocks.unshift(block);
     }
-    lines.push('</branch-context>');
-    return lines.join('\n');
+    return [
+      `<branch-context source-session="${srcId}">`,
+      `This is a NEW Claude Code session branched from an earlier session titled "${(src.title || 'Untitled').replace(/"/g, "'")}" in ${src.cwd}.`,
+      `You did not take part in that session. Below is an excerpt of its last ${blocks.length} turn(s) (user prompts and Claude's final replies, long ones shortened; tool output omitted). Treat it as background; verify anything you rely on.`,
+      '',
+      ...blocks,
+      '</branch-context>',
+    ].join('\n');
   }
 
   spawn(run, args, text) {
@@ -270,6 +283,7 @@ export class RunManager extends EventEmitter {
       return this.fail(run, `Could not start Claude Code (${e.code || e.message}). Is the \`claude\` CLI installed and on PATH?`);
     }
     run.proc = proc;
+    run.exited = new Promise((resolve) => proc.once('exit', resolve));
     proc.on('error', (e) => this.fail(run, e.code === 'ENOENT' ? 'The `claude` CLI was not found on PATH. Install Claude Code or set CANVAS_CLAUDE_BIN.' : `Claude Code failed to start: ${e.message}`));
     proc.stdin.on('error', () => {}); // EPIPE after exit
     this.write(run, { type: 'user', message: { role: 'user', content: text } });
@@ -302,11 +316,13 @@ export class RunManager extends EventEmitter {
     });
     proc.on('exit', (code, signal) => {
       run.proc = null;
+      clearTimeout(run.closeTimer);
+      if (this.closing.get(run.sessionId) === run.exited) this.closing.delete(run.sessionId);
       if (!run.result && !['error', 'interrupted', 'stopped'].includes(run.status)) {
         run.status = run.stopRequested ? 'stopped' : 'error';
         run.error = run.stopRequested ? 'Stopped.' : `Claude Code exited (${signal || 'code ' + code}) before finishing.` + (run.stderrTail ? `\n${run.stderrTail.trim().slice(-600)}` : '');
       }
-      run.endedAt = Date.now();
+      if (!run.result) run.endedAt = Date.now(); // shutting down is not part of the turn's time
       run.pending = [];
       if (run.draft) addBlock(run, { type: 'text', text: run.draft }), (run.draft = '');
       this.release(run);
@@ -383,6 +399,15 @@ export class RunManager extends EventEmitter {
         this.flush(run);
         break;
       }
+      case 'control_cancel_request': {
+        // The CLI no longer needs an answer (e.g. a hook decided): take the question away.
+        const before = run.pending.length;
+        run.pending = run.pending.filter((p) => p.requestId !== m.request_id);
+        if (run.pending.length === before) break;
+        if (!run.pending.length && run.status === 'awaiting_approval') run.status = 'running';
+        this.flush(run);
+        break;
+      }
       case 'control_response':
         break;
       case 'result': {
@@ -397,12 +422,18 @@ export class RunManager extends EventEmitter {
         };
         if (run.draft) addBlock(run, { type: 'text', text: run.draft }), (run.draft = '');
         run.status = m.is_error || m.subtype !== 'success' ? 'error' : 'done';
-        if (run.status === 'error') run.error = m.result || m.subtype;
+        if (run.status === 'error') run.error = m.result || (Array.isArray(m.errors) && m.errors.join('\n')) || m.subtype;
         if (run.stopRequested) run.status = 'stopped';
         run.endedAt = Date.now();
         try {
           run.proc?.stdin.end(); // lets the CLI exit cleanly
         } catch {}
+        if (run.proc) {
+          // It has nothing left to do: close it if it hangs, and hold back the session's next turn until it is gone.
+          const proc = run.proc;
+          run.closeTimer = setTimeout(() => killTree(proc), EXIT_GRACE_MS);
+          if (run.sessionId) this.closing.set(run.sessionId, run.exited);
+        }
         this.release(run);
         this.flush(run);
         this.persist().catch(() => {});
@@ -466,6 +497,7 @@ export class RunManager extends EventEmitter {
   }
 
   fail(run, message) {
+    if (run.proc && run.proc.pid === undefined) run.proc = null; // never started, so no 'exit' will follow
     run.status = 'error';
     run.error = message;
     run.endedAt = Date.now();
@@ -529,7 +561,7 @@ function clipInput(input) {
 }
 
 function killTree(proc) {
-  if (!proc || proc.exitCode !== null) return;
+  if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
   if (process.platform === 'win32') {
     spawn('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
   } else {

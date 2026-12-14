@@ -42,9 +42,12 @@ function cleanUserText(t) {
   return t.replace(STRIP_RE, '').replace(/<\/?pasted_content[^>]*>/g, '').trim();
 }
 
+/** The first `n` characters, without leaving half an emoji (a lone surrogate) at the cut. */
+export const clip = (s, n) => (s.length > n ? s.slice(0, n).replace(/[\ud800-\udbff]$/, '') : s);
+
 function trunc(s, n) {
   if (typeof s !== 'string') return '';
-  return s.length > n ? s.slice(0, n) + '…' : s;
+  return s.length > n ? clip(s, n) + '…' : s;
 }
 
 export function toolSummary(name, input) {

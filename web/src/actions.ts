@@ -1,5 +1,7 @@
 import { api, ApiError, connectEvents, whenAuthLost } from './api';
-import { emptyWorkspace, getState, onWorkspaceChange, patchNode, patchUi, putEdge, putNode, restoreComposerText, setState, toast, uid, updateWs } from './store';
+import { emptyWorkspace, getState, onWorkspaceChange, patchNode, patchUi, putEdge, putNode, setState, toast, uid, updateWs } from './store';
+import { clearDraft, restoreDraft } from './drafts';
+import { findTurn, needsAnswer, turnBlocks } from './backfill';
 import { SIZES, boundsOf, findFreeSpot, nodeRect, overlaps, screenToWorld, viewportFor, clampZoom } from './geometry';
 import type { Attachment, CanvasEdge, CanvasMeta, CanvasNode, DraftData, PermissionMode, RunSnapshot, SessionSummary, Turn, TurnData, Viewport, Workspace } from './types';
 
@@ -51,6 +53,8 @@ export async function boot() {
       scheduleSave(0);
       toast('Recovered unsaved canvas changes from your last visit.');
     }
+    void backfillAnswers();
+    helloSeen = document.hidden; // a tab loaded in the background connects only when shown, so it has to catch up then
     connectEvents(
       {
         hello: onHello,
@@ -147,11 +151,43 @@ async function onHello(_: { bootAt: number }) {
       const runMap = byId(runs.runs);
       // reconcileRuns updates the cards that were still running (they may have finished meanwhile).
       setState((s) => ({ ...s, sessions: byId(ses.sessions), runs: runMap, ws: reconcileRuns(s.ws, runMap) }));
+      void backfillAnswers();
     } catch {
       /* next reconnect tries again; a lost token is reported by the API layer */
     }
   }
   helloSeen = true;
+}
+
+/** Fill finished cards that have no content from the transcript (see backfill.ts). */
+async function backfillAnswers() {
+  const bySession = new Map<string, CanvasNode[]>();
+  for (const n of Object.values(getState().ws.nodes)) {
+    const id = needsAnswer(n.turn) ? sessionIdOf(n) : undefined;
+    if (id && getState().sessions[id]) bySession.set(id, [...(bySession.get(id) || []), n]);
+  }
+  for (const [id, cards] of bySession) {
+    try {
+      const oldest = Math.min(...cards.map((n) => n.turn!.startedAt));
+      let turns: Turn[] = [];
+      let before: number | null = null;
+      for (let page = 0; page < 10; page++) {
+        const p: Awaited<ReturnType<typeof api.turns>> = await api.turns(id, before, 30);
+        turns = [...p.turns, ...turns];
+        before = p.nextBefore;
+        if (!p.hasMore || Date.parse(turns[0]?.startedAt || '') < oldest) break;
+      }
+      for (const { id: nodeId } of cards) {
+        patchNode(nodeId, (n) => {
+          if (!needsAnswer(n.turn)) return {}; // filled meanwhile
+          const t = findTurn(turns, n.turn);
+          return { turn: { ...n.turn, blocks: t ? compactBlocks(turnBlocks(t)) : [], transcriptChecked: true } };
+        });
+      }
+    } catch {
+      /* transcript unreadable right now: the next load or reconnect tries again */
+    }
+  }
 }
 
 function onSession(s: SessionSummary) {
@@ -397,6 +433,7 @@ export async function switchCanvas(id: string) {
   }
   if (recovered || ws !== loaded) scheduleSave(0);
   if (recovered) toast('Recovered unsaved changes on this canvas from your last visit.');
+  void backfillAnswers();
   void refreshCanvases();
 }
 
@@ -654,7 +691,7 @@ async function sendDraft(draftId: string, prompt: string, permissionMode: Permis
     if (run.sessionId) bindRunSession(run.id, run.sessionId);
   } catch (e: any) {
     deleteNodesForever([turnNode.id]);
-    restoreComposerText(draftId, prompt, attachments); // before the draft remounts its composer
+    restoreDraft(draftId, prompt, attachments);
     patchNode(draftId, { kind: 'draft', w: n.w, h: n.h, pendingRunId: undefined, collapsed: n.collapsed });
     toast(e.message || 'Could not start the session.', { tone: 'error' });
   }
@@ -703,10 +740,7 @@ function placeSlice(sessionId: string, t: Turn): string {
   }
   const ownerId = addSessionNode(sessionId, { focus: false });
   const owner = getState().ws.nodes[ownerId];
-  const steps: TurnData['blocks'] = t.steps?.length
-    ? t.steps.map((b, i) => (b.type === 'text' ? b : { type: 'tool' as const, id: `${t.id}-${i}`, name: b.name, summary: b.summary, state: 'done' as const }))
-    : t.tools.map((x, i) => ({ type: 'tool' as const, id: `${t.id}-${i}`, name: x.name, summary: x.summary, state: 'done' as const }));
-  const blocks: TurnData['blocks'] = [...steps, { type: 'text', text: t.response || '(Claude replied with tool calls only.)' }];
+  const blocks = turnBlocks({ ...t, response: t.response || '(Claude replied with tool calls only.)' });
   const startedAt = Date.parse(t.startedAt || '') || Date.now();
   return newTurnNode(owner, t.prompt, { status: 'imported', slice: true, sourceTurnId: t.id, blocks, startedAt, endedAt: Date.parse(t.lastAt || '') || null }).id;
 }
@@ -1022,7 +1056,9 @@ export function hideNodes(requested: string[]) {
 /** Delete for good from a user action (shelf, discard draft). Internal clean-ups use deleteNodesForever. */
 export function removeForever(requested: string[]) {
   const { free } = withoutLocked(requested, 'deleted');
-  if (free.length) deleteNodesForever(free);
+  if (!free.length) return;
+  deleteNodesForever(free);
+  free.forEach(clearDraft);
 }
 
 export function restoreNodes(ids: string[]) {

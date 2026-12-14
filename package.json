@@ -11,7 +11,7 @@
     "watch:web": "vite build --watch",
     "watch:server": "node --watch-path=server server/index.mjs",
     "typecheck": "tsc --noEmit -p web",
-    "test": "node --test \"server/test/*.test.mjs\""
+    "test": "node --test \"server/test/*.test.mjs\" \"web/test/*.test.mjs\""
   },
   "engines": {
     "node": ">=20.12"

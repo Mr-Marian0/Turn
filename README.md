@@ -23,6 +23,7 @@ Requirements: Node 20.12+, and the Claude Code CLI installed and logged in (`cla
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Where Claude Code keeps sessions |
 | `CANVAS_CLAUDE_BIN` | `claude` | Path to the CLI |
 | `CANVAS_MAX_RUNS` | `6` | Concurrent turns |
+| `CANVAS_EXIT_GRACE_MS` | `10000` | How long the CLI may take to exit after its answer before it is closed |
 | `CANVAS_CHATS_DIR` | `~/Documents/Claude Chats` | The one folder every **New chat** runs in (created on first use) |
 | `CANVAS_KEEP_API_KEY` | unset | Set to `1` to pass `ANTHROPIC_API_KEY` through (it is removed by default so you are not silently switched to API billing) |
 
@@ -38,7 +39,7 @@ Development: `npm run watch:web` and `npm run watch:server` in two terminals. Te
 - **Continue a session**: type in a session node or in the newest result node. Each prompt opens a new result node chained to the previous one.
 - **Branch** (the fork icon):
   - *Fork with full history*: Claude Code's `--resume <id> --fork-session`. A new session id, a full copy of the history, and the original is untouched.
-  - *New session with recent context*: a clean session. The last 3/6/12 turns (prompts and replies, no tool output) are sent as a clearly labelled excerpt. Claude is told it did not take part in them.
+  - *New session with recent context*: a clean session. Up to the last 3/6/12 turns (prompts and replies, no tool output) are sent as a clearly labelled excerpt; very long ones are shortened, and the oldest are left out if they don't fit. Claude is told it did not take part in them.
 - **Connect**: drag the dot on a node's right edge onto another node. Click a connection to set its type (related / depends on / reference) and label, or to remove it.
 - **Remove / restore**: `Delete`, or the bin icon, moves a node to the **Shelf**. Restore it from there. Transcripts are never deleted.
 - **Approvals**: when Claude wants to run a tool that your permission mode doesn't allow, the result node shows *Allow once / Allow for this turn / Deny*. Shell commands are always approved one at a time.

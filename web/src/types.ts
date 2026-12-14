@@ -107,6 +107,8 @@ export interface TurnData {
   slice?: boolean;
   /** Transcript turn id (prompt uuid) the slice was taken from, so a turn is sliced only once. */
   sourceTurnId?: string;
+  /** The card has no content, and the transcript was searched for it already (see backfill). */
+  transcriptChecked?: boolean;
 }
 
 export interface DraftData {

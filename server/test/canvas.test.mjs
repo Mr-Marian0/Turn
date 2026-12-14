@@ -89,3 +89,27 @@ test('a damaged index.json is rebuilt from the canvas files without overwriting 
   assert.deepEqual(ids, ['main', b.id]);
   assert.deepEqual(st.list().canvases[0].sessionIds, ['keep-me']);
 });
+
+test('two simultaneous saves from the same revision: one wins, the other is told', async () => {
+  const st = new CanvasStore(fresh());
+  await st.load();
+  const res = await Promise.allSettled([st.save('main', ws(['a']), 0), st.save('main', ws(['b']), 0)]);
+  assert.deepEqual(res.map((r) => r.status), ['fulfilled', 'rejected']);
+  assert.equal(res[1].reason.status, 409);
+  assert.equal(res[1].reason.revision, 1);
+  assert.deepEqual(st.list().canvases[0].sessionIds, ['a']);
+  assert.equal((await st.save('main', ws(['b']), 1)).revision, 2, 'a refused save does not block later ones');
+});
+
+test('a layout without nodes or edges is refused, and one already on disk does not break the list', async () => {
+  const dir = fresh();
+  let st = new CanvasStore(dir);
+  await st.load();
+  for (const bad of [{ nodes: null, edges: null }, { nodes: {}, edges: null }, { nodes: [], edges: {} }]) {
+    await assert.rejects(st.save('main', bad, 0), (e) => e.status === 400);
+  }
+  fs.writeFileSync(path.join(dir, 'canvases', 'main.json'), JSON.stringify({ revision: 1, savedAt: 1, workspace: { nodes: null, edges: null } }));
+  st = new CanvasStore(dir);
+  await st.load();
+  assert.equal(st.list().canvases[0].nodeCount, 0);
+});

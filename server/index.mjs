@@ -8,6 +8,7 @@ import { SessionIndex } from './sessions/index.mjs';
 import { RunManager } from './runner/runManager.mjs';
 import { CanvasStore } from './store/canvasStore.mjs';
 import { ATTACHMENT_LIMITS, publicMeta } from './attachments/store.mjs';
+import { cacheControl } from './static.mjs';
 import { spawn } from 'node:child_process';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -117,7 +118,7 @@ async function serveStatic(req, res, url) {
     if (ext === '.html') body = Buffer.from(body.toString('utf8').replace('__CANVAS_TOKEN__', TOKEN));
     res.writeHead(200, {
       'Content-Type': ext === '.html' ? 'text/html; charset=utf-8' : MIME[ext] || 'application/octet-stream',
-      'Cache-Control': ext === '.html' ? 'no-store' : 'public, max-age=31536000, immutable',
+      'Cache-Control': cacheControl(rel),
       'Content-Security-Policy': CSP,
       'X-Content-Type-Options': 'nosniff',
       'X-Frame-Options': 'DENY',

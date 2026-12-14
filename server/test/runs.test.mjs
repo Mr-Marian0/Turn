@@ -119,3 +119,28 @@ test('finished runs leave memory but stay listed', async () => {
   assert.equal(old.status, 'done');
   assert.deepEqual(old.blocks, []);
 });
+
+test('a branch excerpt keeps the newest turns and says how many it has', async () => {
+  const rm = manager();
+  const turns = [1, 2, 3, 4, 5, 6].map((i) => ({ prompt: `PROMPT#${i} ` + 'p'.repeat(3000), response: 'r'.repeat(6000) }));
+  rm.index.page = async () => ({ turns });
+  const packet = await rm.contextPacket(SID, { cwd, title: 'T' }, 6);
+  const kept = [...packet.matchAll(/PROMPT#(\d)/g)].map((m) => Number(m[1]));
+  assert.ok(kept.length >= 2 && kept.length < 6);
+  assert.deepEqual(kept, [1, 2, 3, 4, 5, 6].slice(-kept.length), 'newest turns, oldest first');
+  assert.ok(packet.includes(`last ${kept.length} turn(s)`));
+});
+
+test('shortening a long prompt for the excerpt never splits an emoji', async () => {
+  const rm = manager();
+  rm.index.page = async () => ({ turns: [{ prompt: 'x'.repeat(2999) + '😀 more', response: 'y'.repeat(5999) + '😀 more' }] });
+  assert.ok((await rm.contextPacket(SID, { cwd, title: 'T' }, 3)).isWellFormed());
+});
+
+test('a run whose CLI could not start is not kept as if it still had a process', async () => {
+  const rm = manager();
+  const r = await rm.start({ mode: 'new', cwd, prompt: 'hi' });
+  await settle();
+  assert.equal(rm.get(r.id).status, 'error');
+  assert.equal(rm.runs.get(r.id).proc, null);
+});

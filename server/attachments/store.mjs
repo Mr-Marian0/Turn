@@ -3,6 +3,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { isUuid } from '../security.mjs';
 import { httpErr } from '../httpError.mjs';
+import { clip } from '../sessions/parser.mjs';
 import { extractOfficeText } from './office.mjs';
 
 /**
@@ -27,14 +28,16 @@ const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
 
 /** A file name that is safe on every OS and can never point outside its folder. */
 export function safeName(raw) {
-  let n = String(raw || '').split(/[\\/]/).pop() || '';
+  let n = String(raw || '').toWellFormed().split(/[\\/]/).pop() || '';
   n = n.replace(/[\u0000-\u001f<>:"|?*]/g, '_').replace(/^[.\s]+|[.\s]+$/g, '');
-  if (n.length > 120) {
-    const ext = path.extname(n).slice(0, 16);
-    n = n.slice(0, 120 - ext.length) + ext;
-  }
-  if (!n || n === 'meta.json') n = 'file' + (n ? '-' + n : '');
+  // meta.json holds our own data; the check ignores case because Windows and macOS do.
+  if (!n || n.toLowerCase() === 'meta.json') n = 'file' + (n ? '-' + n : '');
   if (RESERVED.test(n)) n = '_' + n;
+  if (n.length > 120) {
+    // A cut can end on a space or dot (Windows drops those, so the file is not found again) or halve an emoji.
+    const ext = clip(path.extname(n), 16).replace(/[.\s]+$/, '');
+    n = clip(n, 120 - ext.length).replace(/[.\s]+$/, '') + ext;
+  }
   return n;
 }
 

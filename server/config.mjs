@@ -29,6 +29,8 @@ export const CHAT_SYSTEM_PROMPT = [
 
 export const CLAUDE_BIN = process.env.CANVAS_CLAUDE_BIN || 'claude';
 export const MAX_CONCURRENT_RUNS = Number(process.env.CANVAS_MAX_RUNS || 6);
+/** How long the CLI may take to exit on its own after its final result before it is closed. */
+export const EXIT_GRACE_MS = Number(process.env.CANVAS_EXIT_GRACE_MS || 10_000);
 
 /**
  * By default ANTHROPIC_API_KEY is removed from the child env so the CLI uses the

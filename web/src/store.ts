@@ -133,17 +133,3 @@ export function toast(text: string, opts: Omit<Toast, 'id' | 'text'> = {}) {
 }
 
 export const uid = () => crypto.randomUUID();
-
-/**
- * Text to put back into a node's composer. A failed first prompt turns the card back into a draft,
- * which mounts a fresh composer: without this the typed prompt would be gone.
- */
-const composerText = new Map<string, { text: string; attachments: Attachment[] }>();
-export function restoreComposerText(nodeId: string, text: string, attachments: Attachment[] = []) {
-  composerText.set(nodeId, { text, attachments });
-}
-export function takeComposerText(nodeId: string): { text: string; attachments: Attachment[] } {
-  const t = composerText.get(nodeId) ?? { text: '', attachments: [] };
-  composerText.delete(nodeId);
-  return t;
-}

@@ -80,16 +80,17 @@ function xlsxText(zip) {
   const shared = [];
   const ss = zip.read('xl/sharedStrings.xml');
   if (ss) for (const si of ss.match(/<si\b[\s\S]*?<\/si>/g) || []) shared.push(decodeXml((si.match(/<t\b[^>]*>[\s\S]*?<\/t>/g) || []).map((t) => t.replace(/<[^>]+>/g, '')).join('')));
-  const names = [];
-  const wb = zip.read('xl/workbook.xml');
-  if (wb) for (const m of wb.matchAll(/<sheet\b[^>]*\bname="([^"]*)"/g)) names.push(decodeXml(m[1]));
-  const sheets = zip.names.filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort(byNumber);
   const out = [];
-  sheets.forEach((s, i) => {
-    out.push(`# Sheet: ${names[i] || `Sheet ${i + 1}`}`);
-    for (const row of zip.read(s).match(/<row\b[\s\S]*?<\/row>/g) || []) {
+  let size = 0;
+  for (const { name, file } of xlsxSheets(zip)) {
+    out.push(`# Sheet: ${name}`);
+    for (const row of zip.read(file).match(/<row\b[\s\S]*?<\/row>/g) || []) {
+      if (size > MAX_TEXT_CHARS) break; // the rest is cut off anyway
       const cells = [];
       for (const c of row.match(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) || []) {
+        // Excel leaves blank cells out, so each cell goes to the column its reference ("C2") names.
+        const col = columnIndex(c.match(/^<c\b[^>]*?\sr="([A-Z]{1,3})\d+"/)?.[1]);
+        while (cells.length < col) cells.push('');
         const type = c.match(/\bt="([^"]+)"/)?.[1];
         const v = c.match(/<v>([\s\S]*?)<\/v>/)?.[1];
         let val = '';
@@ -98,11 +99,39 @@ function xlsxText(zip) {
         else if (v != null) val = decodeXml(v);
         cells.push(/[",\n]/.test(val) ? `"${val.replace(/"/g, '""')}"` : val);
       }
-      out.push(cells.join(','));
+      const text = cells.join(',');
+      size += text.length;
+      out.push(text);
     }
     out.push('');
-  });
+  }
   return out.join('\n');
+}
+
+/** 'A' -> 0, 'AB' -> 27; -1 when the cell has no reference (it then follows the one before it). */
+function columnIndex(letters) {
+  let n = 0;
+  for (const ch of letters || '') n = n * 26 + ch.charCodeAt(0) - 64;
+  return n - 1;
+}
+
+/**
+ * Worksheets in workbook order, each with its own name. The workbook points to its files through
+ * relationship ids; matching by position would shift the names when a workbook has chart sheets
+ * or was reordered. Without usable relationships, position is the best guess left.
+ */
+function xlsxSheets(zip) {
+  const attr = (tag, name) => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1];
+  const files = zip.names.filter((n) => /^xl\/worksheets\/[^/]+\.xml$/.test(n)).sort(byNumber);
+  const listed = (zip.read('xl/workbook.xml')?.match(/<sheet\b[^>]*>/g) || []).map((t) => ({ name: decodeXml(attr(t, 'name') || ''), rel: attr(t, 'r:id') }));
+  const targets = new Map(
+    (zip.read('xl/_rels/workbook.xml.rels')?.match(/<Relationship\b[^>]*>/g) || []).map((t) => {
+      const target = decodeXml(attr(t, 'Target') || '');
+      return [attr(t, 'Id'), target.startsWith('/') ? target.slice(1) : `xl/${target}`];
+    }),
+  );
+  const linked = listed.map((s) => ({ name: s.name, file: targets.get(s.rel) })).filter((s) => files.includes(s.file));
+  return linked.length ? linked : files.map((file, i) => ({ name: listed[i]?.name || `Sheet ${i + 1}`, file }));
 }
 
 function pptxText(zip) {

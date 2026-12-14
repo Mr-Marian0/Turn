@@ -102,7 +102,13 @@ export class SessionIndex extends EventEmitter {
         if (file) await this.serial(file, () => this.refreshFile(file)).catch(() => {});
       }
     }
-    for (const id of [...this.sessions.keys()]) if (!seen.has(id)) this.forget(id);
+    // Not seen can also mean "created after its folder was listed" (the watcher added it meanwhile),
+    // so look at the file itself before dropping a session.
+    for (const [id, s] of [...this.sessions]) {
+      if (seen.has(id)) continue;
+      const gone = await fsp.lstat(s.file).then(() => false, (e) => e.code === 'ENOENT' || e.code === 'ENOTDIR');
+      if (gone) this.forget(id);
+    }
   }
 
   /** A transcript is gone: drop everything kept about it. */
@@ -138,10 +144,13 @@ export class SessionIndex extends EventEmitter {
     const turnsRaw = rawTurns(back.entries);
     const title = pickTitle(back.entries);
     let cwd = [...back.entries].reverse().find((e) => e.cwd)?.cwd;
+    const project = path.basename(path.dirname(file));
+    let projectCwd = findProjectCwd(project, [cwd]);
     let firstPrompt;
-    if (!title || !cwd) {
+    if (!title || !cwd || !projectCwd) {
       const head = await readHead(file).catch(() => ({}));
       cwd = cwd || head.cwd;
+      projectCwd = projectCwd || findProjectCwd(project, head.cwds || []);
       firstPrompt = head.firstPrompt;
     }
     if (!turnsRaw.length && !firstPrompt && !title) {
@@ -150,8 +159,9 @@ export class SessionIndex extends EventEmitter {
     const s = {
       id,
       file,
-      project: path.basename(path.dirname(file)),
-      cwd: cwd || null,
+      project,
+      cwd: cwd || null, // where Claude worked last
+      projectCwd, // where the session has to be resumed from (see findProjectCwd)
       title: title?.title || null,
       titleSource: title?.source || null,
       firstPrompt: firstPrompt ? firstPrompt.slice(0, 300) : null,
@@ -188,6 +198,7 @@ export class SessionIndex extends EventEmitter {
     for (const e of entries) {
       if (e.cwd && e.cwd !== s.cwd) {
         s.cwd = e.cwd;
+        s.projectCwd = s.projectCwd || findProjectCwd(s.project, [e.cwd]);
         changed = true;
       }
       if (e.kind === 'title') {
@@ -197,6 +208,8 @@ export class SessionIndex extends EventEmitter {
           changed = true;
         }
       } else if (e.kind === 'prompt') {
+        // First seen before it had a prompt: this is the prompt its title falls back to.
+        if (!s.title && !s.firstPrompt) s.firstPrompt = e.text.slice(0, 300);
         if (!s.recent.some((t) => t.id === e.uuid)) {
           s.recent.push(newTurn(e));
           if (s.recent.length > LIMITS.previewTurns) {
@@ -274,6 +287,26 @@ export class SessionIndex extends EventEmitter {
       hasMore: !!first && first.offset > 0 && (turns.length > slice.length || !back.reachedStart),
     };
   }
+}
+
+/**
+ * The folder a session belongs to. Claude Code files a transcript under the folder it was started
+ * in (every other character becomes "-") and `--resume` only finds it from that same folder, while
+ * the cwd in the transcript follows Claude into other folders. Looks for a folder, or a parent of
+ * one, whose name under ~/.claude/projects is `project`.
+ */
+export function findProjectCwd(project, cwds) {
+  const want = project.toLowerCase();
+  for (const cwd of cwds) {
+    if (!cwd) continue;
+    for (let dir = cwd; ; dir = path.dirname(dir)) {
+      const name = dir.replace(/[^a-zA-Z0-9]/g, '-').toLowerCase();
+      // Very long names are cut at 200 characters and get a hash appended.
+      if (name === want || (name.length > 200 && want.startsWith(name.slice(0, 200)))) return dir;
+      if (path.dirname(dir) === dir) break;
+    }
+  }
+  return null;
 }
 
 /** Summary turns take only content (no meta/title entries), as `follow` does for live updates. */

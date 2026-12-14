@@ -83,11 +83,27 @@ export const api = {
   stop: (runId: string) => call<RunSnapshot>('POST', `/api/runs/${runId}/stop`),
 };
 
+/**
+ * A browser allows about 6 connections to one address, shared by all its tabs, and an event stream
+ * holds one for good: with a stream per open tab, the 7th tab could not even load. So a tab that
+ * has been hidden this long lets go of its stream. It reconnects when shown, and the service's
+ * "hello" then makes it catch up (see onHello).
+ */
+const HIDDEN_CLOSE_MS = 5_000;
+
 export function connectEvents(handlers: Record<string, (data: any) => void>, onState: (connected: boolean) => void) {
   let es: EventSource | null = null;
   let retry = 500;
   let closed = false;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let hideTimer: ReturnType<typeof setTimeout> | undefined;
+  const drop = () => {
+    clearTimeout(retryTimer);
+    es?.close();
+    es = null;
+  };
   const open = () => {
+    drop();
     es = new EventSource(`/api/events?token=${encodeURIComponent(TOKEN)}`);
     es.onopen = () => {
       retry = 500;
@@ -96,7 +112,7 @@ export function connectEvents(handlers: Record<string, (data: any) => void>, onS
     for (const [ev, fn] of Object.entries(handlers)) es.addEventListener(ev, (e) => fn(JSON.parse((e as MessageEvent).data)));
     es.onerror = () => {
       onState(false);
-      es?.close();
+      drop();
       if (closed || authLost) return;
       // EventSource hides the HTTP status: ask once whether the token is still accepted.
       // 401 = the service restarted (new token), so reconnecting would fail forever.
@@ -104,14 +120,22 @@ export function connectEvents(handlers: Record<string, (data: any) => void>, onS
         (r) => (r.status === 401 ? reportAuthLost() : undefined),
         () => undefined, // service down: keep retrying below
       );
-      setTimeout(() => {
+      retryTimer = setTimeout(() => {
         if (!closed && !authLost) open();
       }, (retry = Math.min(retry * 2, 8000)));
     };
   };
-  open();
+  const onVisibility = () => {
+    clearTimeout(hideTimer);
+    if (document.hidden) hideTimer = setTimeout(drop, HIDDEN_CLOSE_MS);
+    else if (!es && !authLost) open();
+  };
+  document.addEventListener('visibilitychange', onVisibility);
+  if (!document.hidden) open();
   return () => {
     closed = true;
-    es?.close();
+    clearTimeout(hideTimer);
+    document.removeEventListener('visibilitychange', onVisibility);
+    drop();
   };
 }

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { patchUi, takeComposerText, toast, updateWs, useStore } from '../store';
+import { patchUi, toast, updateWs, useStore } from '../store';
 import { I } from './NodeView';
 import { api } from '../api';
+import { clearDraft, updateDraft, useDraft, type DraftFile } from '../drafts';
+import { filesToAttach } from '../paste';
 import { AttachmentChip, MAX_FILE_BYTES, MAX_FILES, extLabel, formatSize, openAttachment, prepareImage, uploadName } from '../ui/Attachments';
 import type { Attachment, PermissionMode } from '../types';
-
-type Pending = { key: string; name: string; status: 'uploading' | 'ready' | 'error'; meta?: Attachment; error?: string };
 
 const MODES: { id: PermissionMode; label: string; hint: string }[] = [
   { id: 'default', label: 'Ask', hint: 'Ask before edits and commands (follows your Claude Code permission settings)' },
@@ -24,10 +24,10 @@ export function Composer(props: {
   onStop?: () => void;
   warning?: string | null;
 }) {
-  // A prompt that failed to start comes back, with its files.
-  const [initial] = useState(() => takeComposerText(props.nodeId));
-  const [text, setText] = useState(initial.text);
-  const [files, setFiles] = useState<Pending[]>(() => initial.attachments.map((a) => ({ key: a.id, name: a.name, status: 'ready', meta: a })));
+  // Kept outside this component: it is unmounted whenever its card is out of view (see drafts.ts).
+  const { text, files } = useDraft(props.nodeId);
+  const setText = (t: string) => updateDraft(props.nodeId, (d) => ({ ...d, text: t }));
+  const setFiles = (fn: (files: DraftFile[]) => DraftFile[]) => updateDraft(props.nodeId, (d) => ({ ...d, files: fn(d.files) }));
   const [dragging, setDragging] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -77,8 +77,7 @@ export function Composer(props: {
   const send = () => {
     if (!canSend) return;
     props.onSend(text.trim(), mode, ready);
-    setText('');
-    setFiles([]);
+    clearDraft(props.nodeId);
   };
 
   const hasFiles = (e: React.DragEvent) => [...e.dataTransfer.types].includes('Files');
@@ -127,7 +126,7 @@ export function Composer(props: {
       {dragging && <div className="composer-drop" aria-hidden>Drop files to attach</div>}
       <textarea
         onPaste={(e) => {
-          const pasted = [...e.clipboardData.files];
+          const pasted = filesToAttach(e.clipboardData);
           if (pasted.length) {
             e.preventDefault();
             addFiles(pasted);

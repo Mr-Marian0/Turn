@@ -712,6 +712,8 @@ button.att-main:not(:disabled):hover .att-name { color: var(--paper-hi); text-de
 .md ul, .md ol { margin: 0 0 0.7em; padding-left: 20px; }
 .md li { margin: 0.15em 0; }
 .md li::marker { color: var(--faint); }
+.md li > ul, .md li > ol { margin: 0.15em 0; }
+.md li > p, .md li > .md-code, .md li > .md-table, .md li > blockquote { margin: 0.5em 0; }
 .md-task { list-style: none; margin-left: -18px; }
 .md-check { display: inline-grid; place-items: center; width: 14px; height: 14px; margin-right: 6px; border: 1px solid var(--line-2); border-radius: 3px; font-size: 10px; color: var(--sage); }
 .md code { font-size: 12px; padding: 1px 5px; border-radius: 4px; background: var(--card-3); color: var(--code-inline); }

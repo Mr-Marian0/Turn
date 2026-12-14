@@ -29,6 +29,7 @@ export class CanvasStore {
     this.index = null; // { version, active, canvases }
     this.files = new Map(); // id -> JsonFile
     this.states = new Map(); // id -> { revision, savedAt, workspace }
+    this.saves = new Map(); // id -> promise of the last queued save
   }
 
   async load() {
@@ -91,7 +92,7 @@ export class CanvasStore {
       active: this.index.active,
       canvases: this.index.canvases.map((c) => {
         const ws = this.states.get(c.id)?.workspace;
-        const nodes = ws && typeof ws.nodes === 'object' ? Object.values(ws.nodes) : [];
+        const nodes = isMap(ws?.nodes) ? Object.values(ws.nodes) : [];
         const sessionIds = [...new Set(nodes.filter((n) => n && n.kind === 'session' && !n.hidden && typeof n.sessionId === 'string').map((n) => n.sessionId))];
         return { id: c.id, name: c.name, createdAt: c.createdAt, savedAt: this.states.get(c.id)?.savedAt || 0, nodeCount: nodes.filter((n) => n && !n.hidden).length, sessionIds };
       }),
@@ -146,6 +147,7 @@ export class CanvasStore {
     if (this.index.active === id) this.index.active = this.index.canvases[0].id;
     this.states.delete(id);
     this.files.delete(id);
+    this.saves.delete(id);
     await this.writeIndex();
     return this.list();
   }
@@ -181,7 +183,17 @@ export class CanvasStore {
 
   async save(id, workspace, baseRevision, force = false) {
     this.require(id);
-    if (!workspace || typeof workspace !== 'object' || typeof workspace.nodes !== 'object' || typeof workspace.edges !== 'object') throw httpErr(400, 'Workspace data is not in the expected shape.');
+    if (!isMap(workspace) || !isMap(workspace.nodes) || !isMap(workspace.edges)) throw httpErr(400, 'Workspace data is not in the expected shape.');
+    // One save at a time per canvas: the revision check and the write must not interleave with
+    // another save, or two tabs saving at the same moment would both pass the check.
+    const run = () => this.saveNow(id, workspace, baseRevision, force);
+    const job = (this.saves.get(id) || Promise.resolve()).then(run, run);
+    this.saves.set(id, job);
+    return job;
+  }
+
+  async saveNow(id, workspace, baseRevision, force) {
+    this.require(id); // it may have been deleted while this save waited its turn
     const cur = this.states.get(id) || EMPTY;
     if (!force && baseRevision !== cur.revision) {
       const e = httpErr(409, 'This canvas was changed in another tab.');
@@ -194,6 +206,8 @@ export class CanvasStore {
     return { revision: next.revision, savedAt: next.savedAt };
   }
 }
+
+const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 function cleanName(name) {
   return typeof name === 'string' ? name.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) : '';

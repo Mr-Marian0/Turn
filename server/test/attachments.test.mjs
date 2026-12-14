@@ -135,3 +135,37 @@ test('a run with attachments grants each file folder and sends the files with th
   await assert.rejects(rm.start({ mode: 'new', cwd, prompt: 'x', attachments: ['33333333-3333-4333-8333-333333333333'] }), (e) => e.status === 404);
   assert.equal(rm.reserving, 0, 'a refused start releases its slot');
 });
+
+test('every stored file name survives saving and reading back', async () => {
+  assert.equal(safeName('META.JSON'), 'file-META.JSON');
+  const store = new AttachmentStore(tmp('att-data-'));
+  const names = ['META.JSON', 'a'.repeat(115) + ' '.repeat(20) + 'b.txt', 'a'.repeat(119) + ' b', 'a'.repeat(115) + '😀😀😀.txt', 'x'.repeat(119) + '😀', 'con.' + 'x'.repeat(200), 'lone \ud83d.txt', 'n.' + 'e'.repeat(14) + ' ' + 'f'.repeat(150)];
+  for (const raw of names) {
+    const name = safeName(raw);
+    assert.equal(safeName(name), name, `stable: ${raw.slice(0, 20)}`);
+    assert.ok(name.length <= 120 && name.isWellFormed() && !/[. ]$/.test(name), name);
+    const { id } = await store.save(raw, Buffer.from('content'));
+    assert.equal((await store.read(id)).data.toString(), 'content');
+  }
+});
+
+const sheet = (rows) => `<worksheet><sheetData>${rows}</sheetData></worksheet>`;
+const str = (ref, t) => `<c r="${ref}" t="inlineStr"><is><t>${t}</t></is></c>`;
+
+test('Excel: blank cells keep the columns lined up', () => {
+  const x = zip([
+    ['xl/workbook.xml', '<workbook><sheets><sheet name="S" sheetId="1"/></sheets></workbook>'],
+    ['xl/worksheets/sheet1.xml', sheet(`<row r="1">${str('A1', 'Name')}${str('B1', 'Phone')}${str('C1', 'Balance')}</row><row r="2">${str('A2', 'Ana')}<c r="C2"><v>500</v></c></row><row r="3"><c r="AB3"><v>7</v></c></row>`)],
+  ]);
+  assert.equal(extractOfficeText(x, '.xlsx').trim(), `# Sheet: S\nName,Phone,Balance\nAna,,500\n${','.repeat(27)}7`);
+});
+
+test('Excel: sheet names follow the workbook, not the file order', () => {
+  const x = zip([
+    ['xl/workbook.xml', '<workbook><sheets><sheet name="Chart" sheetId="3" r:id="rId3"/><sheet name="Budget" sheetId="2" r:id="rId2"/><sheet name="Notes" sheetId="1" r:id="rId1"/></sheets></workbook>'],
+    ['xl/_rels/workbook.xml.rels', '<Relationships><Relationship Id="rId1" Type="t/worksheet" Target="worksheets/sheet1.xml"/><Relationship Target="/xl/worksheets/sheet2.xml" Id="rId2"/><Relationship Id="rId3" Target="chartsheets/sheet1.xml"/></Relationships>'],
+    ['xl/worksheets/sheet1.xml', sheet(`<row r="1">${str('A1', 'note')}</row>`)],
+    ['xl/worksheets/sheet2.xml', sheet(`<row r="1">${str('A1', 'money')}</row>`)],
+  ]);
+  assert.equal(extractOfficeText(x, '.xlsx').trim(), '# Sheet: Budget\nmoney\n\n# Sheet: Notes\nnote');
+});

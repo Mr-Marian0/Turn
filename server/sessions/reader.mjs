@@ -131,7 +131,7 @@ export async function readTurnAt(file, offset, size, { chunk = 256 << 10, maxByt
   }
 }
 
-/** First prompt + cwd from the head of a file (title fallback). */
+/** First prompt (title fallback) and the working folders from the head of a file. */
 export async function readHead(file, maxBytes = 512 << 10) {
   const fh = await fs.open(file, 'r');
   try {
@@ -143,6 +143,7 @@ export async function readHead(file, maxBytes = 512 << 10) {
     return {
       firstPrompt: out.find((e) => e.kind === 'prompt')?.text,
       cwd: out.find((e) => e.cwd)?.cwd,
+      cwds: [...new Set(out.map((e) => e.cwd).filter(Boolean))],
       startedAt: out.find((e) => e.ts)?.ts,
     };
   } finally {

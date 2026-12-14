@@ -46,7 +46,7 @@ export function DraftNode({ node, selected, far }: { node: CanvasNode; selected:
               {d.mode === 'fork' && 'Claude Code copies this conversation into a new session (--fork-session). The original session is not changed.'}
               {d.mode === 'fresh' && (
                 <>
-                  A clean session. The last{' '}
+                  A clean session. Up to the last{' '}
                   <select
                     data-nodrag
                     className="inline-select"
@@ -57,7 +57,7 @@ export function DraftNode({ node, selected, far }: { node: CanvasNode; selected:
                       <option key={n} value={n}>{n}</option>
                     ))}
                   </select>{' '}
-                  turns (prompts and replies, no tool output) are included as a labelled excerpt. Claude is told it did not take part in them.
+                  turns (prompts and replies, no tool output) are included as a labelled excerpt; very long ones are shortened or left out, oldest first. Claude is told it did not take part in them.
                 </>
               )}
               {d.mode === 'new' && !d.chat && <>Starts an empty session in <code>{d.cwd}</code>.</>}
