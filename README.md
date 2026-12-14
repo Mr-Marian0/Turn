@@ -29,6 +29,20 @@ Requirements: Node 20.12+, and the Claude Code CLI installed and logged in (`cla
 
 Development: `npm run watch:web` and `npm run watch:server` in two terminals. Tests: `npm test`.
 
+## Desktop app (Windows)
+
+```bash
+npm install
+npm run dist      # creates "Turn Setup <version>.exe" in ~/Turn Installer
+```
+
+Run the installer once; Turn is then in the Start menu and needs no terminal. Claude Code must still be installed and logged in. To update, build again and run the new installer over the old one; canvases and conversations are not touched.
+
+- `electron/main.mjs` starts the same local service in a background process and shows it in a window. If Claude is still replying when you close the window, it asks before quitting.
+- The app and `npm start` share port 4317 and the same data, so run one at a time.
+- `npm run app` opens the app without building an installer (Node 22.12+ is needed for `app` and `dist`).
+- The installer is written outside the project because Windows' Controlled Folder Access can block the packaging tools under Documents. `TURN_RELEASE_DIR` changes the folder.
+
 ## Using it
 
 - **About**: click the Turn logo (top left) to see the version and developer.

@@ -277,6 +277,7 @@ async function main() {
     console.log(`[canvas] ${index.sessions.size} sessions indexed from ${PROJECTS_DIR}`);
     console.log(`[canvas] workspace data in ${DATA_DIR}`);
     console.log(`[canvas] open http://${HOST}:${PORT}`);
+    process.parentPort?.postMessage({ type: 'ready' });
   });
   server.on('error', (e) => {
     console.error(e.code === 'EADDRINUSE' ? `[canvas] port ${PORT} is in use. Set CANVAS_PORT to another port.` : `[canvas] ${e.message}`);
@@ -293,5 +294,12 @@ function shutdown() {
 }
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+
+// In the desktop app (electron/main.mjs) this runs as a child process. Windows has no SIGTERM to
+// catch, so the window asks for a clean stop over the message port. Absent under plain Node.
+process.parentPort?.on('message', ({ data }) => {
+  if (data?.type === 'shutdown') shutdown();
+  else if (data?.type === 'active-runs') process.parentPort.postMessage({ type: 'active-runs', count: runs.activeCount() });
+});
 
 main();

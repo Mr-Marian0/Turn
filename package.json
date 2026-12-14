@@ -11,7 +11,9 @@
     "watch:web": "vite build --watch",
     "watch:server": "node --watch-path=server server/index.mjs",
     "typecheck": "tsc --noEmit -p web",
-    "test": "node --test \"server/test/*.test.mjs\" \"web/test/*.test.mjs\""
+    "test": "node --test \"server/test/*.test.mjs\" \"web/test/*.test.mjs\"",
+    "app": "vite build && electron .",
+    "dist": "vite build && electron-builder --win --config electron-builder.config.mjs"
   },
   "engines": {
     "node": ">=20.12"
@@ -23,9 +25,12 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"
-  }
+  },
+  "main": "electron/main.mjs"
 }
